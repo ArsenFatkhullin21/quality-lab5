@@ -1,0 +1,47 @@
+body {
+  font-family: sans-serif;
+  background: #fff;
+  color: #111;
+  margin: 0;
+}
+.top {
+  background: #222;
+  padding: 10px;
+}
+.logo {
+  color: #fff;
+}
+.banner {
+  background: #fe0;
+  color: #111;
+  padding: 20px;
+  font-size: 24px;
+  height: 70px;
+  box-sizing: border-box;
+}
+.t {
+  color: #222;
+}
+.l {
+  color: #0645ad;
+  display: inline-block;
+  padding: 12px;
+}
+.hero img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+.card {
+  width: 25%;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.card img {
+  width: 100%;
+  height: auto;
+}

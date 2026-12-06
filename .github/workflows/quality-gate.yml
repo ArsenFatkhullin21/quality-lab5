@@ -1,0 +1,195 @@
+name: Quality Gate
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * *' # nightly: каждый день в 6:00 UTC
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: 'Пересоздать эталонные скриншоты (Linux)'
+        type: boolean
+        default: false
+
+jobs:
+  # === Статический анализ ===
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+      - run: npx prettier --check .
+
+  # === Юнит-тесты ===
+  unit-tests:
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - name: Vitest + coverage
+        shell: bash # bash -eo pipefail: падение тестов не теряется в tee
+        run: npm run test:coverage | tee coverage.txt
+      - name: Coverage в summary
+        if: always()
+        run: |
+          echo '### Покрытие кода' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          sed 's/\x1b\[[0-9;]*m//g' coverage.txt | sed -n '/Coverage report/,$p' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+      - uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+        continue-on-error: true # без токена Codecov не блокирует пайплайн
+
+  # === E2E-тесты (matrix по браузерам) + визуальные снимки ===
+  e2e-tests:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --project=${{ matrix.browser }} ${{ inputs.update_snapshots && '--update-snapshots' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: playwright-report/
+      - uses: actions/upload-artifact@v4
+        if: inputs.update_snapshots
+        with:
+          name: snapshots-${{ matrix.browser }}
+          path: e2e/*-snapshots/
+
+  # === Lighthouse аудит ===
+  lighthouse:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npx serve -s dist -l 3000 &
+      - run: npx lhci autorun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-report
+          path: lhci-reports/
+
+  # === Сводный отчёт: required-проверка для защиты ветки ===
+  summary:
+    runs-on: ubuntu-latest
+    needs: [lint, unit-tests, e2e-tests, lighthouse]
+    if: always()
+    steps:
+      - name: Check results
+        run: |
+          {
+            echo '### Quality Gate'
+            echo '| Этап | Результат |'
+            echo '| --- | --- |'
+            echo '| Lint | ${{ needs.lint.result }} |'
+            echo '| Unit | ${{ needs.unit-tests.result }} |'
+            echo '| E2E | ${{ needs.e2e-tests.result }} |'
+            echo '| Lighthouse | ${{ needs.lighthouse.result }} |'
+          } >> $GITHUB_STEP_SUMMARY
+          echo "Lint: ${{ needs.lint.result }}"
+          echo "Unit: ${{ needs.unit-tests.result }}"
+          echo "E2E: ${{ needs.e2e-tests.result }}"
+          echo "Lighthouse: ${{ needs.lighthouse.result }}"
+          if [[ "${{ needs.lint.result }}" != "success" ]] || \
+             [[ "${{ needs.unit-tests.result }}" != "success" ]] || \
+             [[ "${{ needs.e2e-tests.result }}" != "success" ]] || \
+             [[ "${{ needs.lighthouse.result }}" != "success" ]]; then
+            echo "Quality gate FAILED"
+            exit 1
+          fi
+          echo "Quality gate PASSED"
+
+  # === Публикация отчётов на GitHub Pages (только main) ===
+  deploy-reports:
+    runs-on: ubuntu-latest
+    needs: [e2e-tests, lighthouse]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: '{playwright-report-*,lighthouse-report}'
+      - name: Index page
+        run: |
+          cd artifacts
+          LH=$(ls lighthouse-report/*.html 2>/dev/null | head -1)
+          cat > index.html <<EOF
+          <!doctype html><html lang="ru"><meta charset="utf-8"><title>Отчёты Quality Gate</title>
+          <body style="font-family:sans-serif;max-width:720px;margin:40px auto">
+          <h1>Отчёты Quality Gate</h1>
+          <p>Запуск <a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}">#${{ github.run_number }}</a>,
+          коммит <code>${GITHUB_SHA::7}</code>, $(date -u '+%Y-%m-%d %H:%M UTC')</p>
+          <ul>
+            <li><a href="playwright-report-chromium/">Playwright — chromium</a></li>
+            <li><a href="playwright-report-firefox/">Playwright — firefox</a></li>
+            <li><a href="playwright-report-webkit/">Playwright — webkit</a></li>
+            <li><a href="${LH}">Lighthouse CI</a></li>
+          </ul></body></html>
+          EOF
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./artifacts
+
+  # === Отчёт на email (только nightly) ===
+  nightly-email:
+    runs-on: ubuntu-latest
+    needs: summary
+    if: always() && github.event_name == 'schedule'
+    env:
+      HAS_MAIL: ${{ secrets.MAIL_PASSWORD != '' }}
+    steps:
+      - name: Secrets not configured
+        if: env.HAS_MAIL != 'true'
+        run: echo "::warning::MAIL_USERNAME/MAIL_PASSWORD/REPORT_EMAIL не заданы — письмо не отправлено"
+      - uses: dawidd6/action-send-mail@v3
+        if: env.HAS_MAIL == 'true'
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: 'Nightly Quality Gate: ${{ needs.summary.result }} (${{ github.repository }})'
+          to: ${{ secrets.REPORT_EMAIL }}
+          from: GitHub Actions
+          body: |
+            Nightly build завершён: ${{ needs.summary.result }}
+            Подробности: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
