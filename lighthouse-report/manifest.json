@@ -1,0 +1,14 @@
+[
+  {
+    "url": "http://localhost:3000/",
+    "isRepresentativeRun": true,
+    "htmlPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_06_17_07_25.report.html",
+    "jsonPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_06_17_07_25.report.json",
+    "summary": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 0.92
+    }
+  }
+]
