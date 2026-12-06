@@ -10,7 +10,9 @@ export default defineConfig({
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
   },
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02 } },
+  // threshold — допуск цвета пикселя (YIQ, по умолчанию 0.2): при 0.2 смена жёлтого
+  // баннера #fe0 → #ffb703 не считалась отличием (PR #2), поэтому 0.1
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.02, threshold: 0.1 } },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
