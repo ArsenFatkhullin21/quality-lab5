@@ -2,8 +2,8 @@
   {
     "url": "http://localhost:3000/",
     "isRepresentativeRun": true,
-    "htmlPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_19_11_09_22.report.html",
-    "jsonPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_19_11_09_22.report.json",
+    "htmlPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_20_11_17_43.report.html",
+    "jsonPath": "/home/runner/work/quality-lab5/quality-lab5/lhci-reports/localhost--2026_12_20_11_17_43.report.json",
     "summary": {
       "performance": 1,
       "accessibility": 1,
